@@ -6,10 +6,11 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+# Initialize core before the aggregator imports core types via its base class.
+from promptlint.core.runner import SuiteRunner
 from promptlint.aggregators.robustness import RobustnessAggregator
 from promptlint.cache.sqlite_cache import CacheStore
 from promptlint.config.loader import load_suite
-from promptlint.core.runner import SuiteRunner
 from promptlint.embeddings.registry import build_embedder
 from promptlint.evaluators import RobustnessEvaluator
 from promptlint.providers.registry import build_providers, close_providers
@@ -62,6 +63,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 async def _run_async(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    runs_path = Path(args.runs_output) if args.runs_output else None
+    if runs_path is not None:
+        if report_path.resolve() == runs_path.resolve() or (
+            report_path.exists() and runs_path.exists() and report_path.samefile(runs_path)
+        ):
+            print("--report and --runs-output must use different files.", file=sys.stderr)
+            return 1
+
     suite = load_suite(str(args.suite))
     if not suite.providers:
         print(
@@ -98,12 +108,10 @@ async def _run_async(args: argparse.Namespace) -> int:
             renderer = JsonReport()
         else:
             renderer = MarkdownReport()
-        report_path = Path(args.report)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(renderer.render(scores), encoding="utf-8")
 
-        if args.runs_output:
-            runs_path = Path(args.runs_output)
+        if runs_path is not None:
             runs_path.parent.mkdir(parents=True, exist_ok=True)
             runs_path.write_text(
                 suite_result_to_json(result, include_raw=args.include_raw),
